@@ -117,6 +117,8 @@ public sealed class GameMappingProfile
     public int SchemaVersion { get; set; } = 2;
     public string Name { get; set; } = "Genshin Impact PC-Style Preset";
     public bool Enabled { get; set; } = true;
+    public bool ShowOverlay { get; set; } = true;
+    public int ToggleOverlayVirtualKey { get; set; } = 0x78;
     public int ReloadVirtualKey { get; set; } = 0x77; // F8 hot-reload JSON without restarting app
     public VirtualJoystickConfig Joystick { get; set; } = new();
     public RelativeMouseLookConfig MouseLook { get; set; } = new();
@@ -844,6 +846,8 @@ internal sealed class GameMappingEngine : IAsyncDisposable
 
     internal bool IsEnabled => _profile.Enabled;
     internal bool IsCameraLocked => _mouseLook.IsLocked;
+    internal GameMappingProfile CurrentProfile => _profile;
+    internal bool ShowOverlay => _profile.ShowOverlay;
 
     internal GameMappingEngine(
         string profilePath,
@@ -876,6 +880,12 @@ internal sealed class GameMappingEngine : IAsyncDisposable
         {
             _ = ReleaseAllAsync();
             ReloadFromDisk();
+            return true;
+        }
+
+        if (isDown && virtualKey == _profile.ToggleOverlayVirtualKey)
+        {
+            _profile.ShowOverlay = !_profile.ShowOverlay;
             return true;
         }
 
