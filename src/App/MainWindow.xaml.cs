@@ -1998,7 +1998,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         }
         if (message == WmInput &&
             (IsBluetoothControlActive || IsUsbControlActive) &&
-            (_rawMouseInputEnabled || _rawKeyboardInputEnabled))
+            (_rawMouseInputEnabled || _rawKeyboardInputEnabled || IsGameCameraLocked))
         {
             if (_rawMouseInputEnabled && GetRawInputType(lParam) == RimTypeMouse)
                 ProcessLatestQueuedRawMouseInput(hwnd, wParam, lParam);
