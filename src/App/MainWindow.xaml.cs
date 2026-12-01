@@ -2181,6 +2181,7 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     {
         // INPUTSINK delivers to the main HWND even when an independent preview
         // owns control. Accept packets only for that route's foreground window.
+       if (TryHandleGameRawMouseInput(input, includeMouseMovement)) return;
         var target = ActiveInputDeviceUdid;
         if (!_rawMouseInputEnabled || Volatile.Read(ref _bluetoothRouteChanging) != 0 ||
             !IsBluetoothControlActiveFor(target) ||
