@@ -1,7 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -16,10 +16,10 @@ public sealed class VirtualJoystickConfig
     public int DownVirtualKey { get; set; } = 0x53;   // S
     public int LeftVirtualKey { get; set; } = 0x41;   // A
     public int RightVirtualKey { get; set; } = 0x44;  // D
-    public int? WalkModifierVirtualKey { get; set; } = 0x10; // Shift
+    public int? WalkModifierVirtualKey { get; set; }  // Optional walk modifier (null by default so Shift can be Dash in Genshin)
     public int? SprintModifierVirtualKey { get; set; }
-    public double CenterX { get; set; } = 0.16;
-    public double CenterY { get; set; } = 0.78;
+    public double CenterX { get; set; } = 0.15;
+    public double CenterY { get; set; } = 0.76;
     public double Radius { get; set; } = 0.085;
     public double WalkRadiusRatio { get; set; } = 0.45;
     public double SprintRadiusRatio { get; set; } = 1.25;
@@ -43,9 +43,10 @@ public sealed class VirtualJoystickConfig
 public sealed class RelativeMouseLookConfig
 {
     public bool Enabled { get; set; } = true;
-    public int ToggleVirtualKey { get; set; } = 0xC0; // '~' / '`'
-    public double CenterX { get; set; } = 0.72;
-    public double CenterY { get; set; } = 0.48;
+    public int ToggleVirtualKey { get; set; } = 0xC0;     // '~' / '`'
+    public int? AltToggleVirtualKey { get; set; } = 0x71; // F2 backup (works even under Chinese IME)
+    public double CenterX { get; set; } = 0.65;
+    public double CenterY { get; set; } = 0.45;
     public double SafeZoneHalfWidth { get; set; } = 0.18;
     public double SafeZoneHalfHeight { get; set; } = 0.24;
     public double SensitivityX { get; set; } = 0.00055;
@@ -69,13 +70,57 @@ public sealed class RelativeMouseLookConfig
     }
 }
 
+public sealed class GameButtonMapping
+{
+    public string Name { get; set; } = string.Empty;
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// Win32 VirtualKey code (e.g. 69 = E, 81 = Q, 32 = Space, 160 = LeftShift).
+    /// Set to 0 when using MouseButton instead.
+    /// </summary>
+    public int VirtualKey { get; set; }
+
+    /// <summary>
+    /// Optional mouse button trigger when camera is locked: "Left", "Right", or "Middle".
+    /// </summary>
+    public string? MouseButton { get; set; }
+
+    public double X { get; set; } = 0.5;
+    public double Y { get; set; } = 0.5;
+
+    /// <summary>
+    /// "hold" (press down while key/button is held, release on key up — ideal for Attack/Charged Attack, E skill, Dash, Jump)
+    /// or "tap" (quick tap on press).
+    /// </summary>
+    public string Mode { get; set; } = "hold";
+
+    public int TapDurationMs { get; set; } = 45;
+    public double MicroJitter { get; set; } = 0.0015;
+
+    public void Validate()
+    {
+        X = Math.Clamp(X, 0.01, 0.99);
+        Y = Math.Clamp(Y, 0.01, 0.99);
+        TapDurationMs = Math.Clamp(TapDurationMs, 20, 400);
+        MicroJitter = Math.Clamp(MicroJitter, 0.0, 0.01);
+        Mode = string.Equals(Mode, "tap", StringComparison.OrdinalIgnoreCase) ? "tap" : "hold";
+        if (!string.IsNullOrWhiteSpace(MouseButton))
+        {
+            MouseButton = MouseButton.Trim();
+        }
+    }
+}
+
 public sealed class GameMappingProfile
 {
-    public int SchemaVersion { get; set; } = 1;
-    public string Name { get; set; } = "Default Landscape Game Profile";
+    public int SchemaVersion { get; set; } = 2;
+    public string Name { get; set; } = "Genshin Impact PC-Style Preset";
     public bool Enabled { get; set; } = true;
+    public int ReloadVirtualKey { get; set; } = 0x77; // F8 hot-reload JSON without restarting app
     public VirtualJoystickConfig Joystick { get; set; } = new();
     public RelativeMouseLookConfig MouseLook { get; set; } = new();
+    public List<GameButtonMapping> Buttons { get; set; } = [];
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -84,48 +129,90 @@ public sealed class GameMappingProfile
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
+    public static List<GameButtonMapping> CreateDefaultGenshinButtons() =>
+    [
+        new() { Name = "普攻/重击 (鼠标左键)", MouseButton = "Left", X = 0.89, Y = 0.78, Mode = "hold" },
+        new() { Name = "冲刺/闪避 (鼠标右键)", MouseButton = "Right", X = 0.79, Y = 0.85, Mode = "hold" },
+        new() { Name = "冲刺/闪避 (左Shift)", VirtualKey = 0xA0, X = 0.79, Y = 0.85, Mode = "hold" },
+        new() { Name = "跳跃/滑翔 (Space)", VirtualKey = 0x20, X = 0.93, Y = 0.62, Mode = "hold" },
+        new() { Name = "元素战技 (E 点按/长按)", VirtualKey = 0x45, X = 0.78, Y = 0.68, Mode = "hold" },
+        new() { Name = "元素爆发 (Q)", VirtualKey = 0x51, X = 0.70, Y = 0.80, Mode = "tap" },
+        new() { Name = "交互/拾取 (F)", VirtualKey = 0x46, X = 0.63, Y = 0.50, Mode = "tap" },
+        new() { Name = "1号角色 (1)", VirtualKey = 0x31, X = 0.93, Y = 0.28, Mode = "tap" },
+        new() { Name = "2号角色 (2)", VirtualKey = 0x32, X = 0.93, Y = 0.37, Mode = "tap" },
+        new() { Name = "3号角色 (3)", VirtualKey = 0x33, X = 0.93, Y = 0.46, Mode = "tap" },
+        new() { Name = "4号角色 (4)", VirtualKey = 0x34, X = 0.93, Y = 0.55, Mode = "tap" },
+        new() { Name = "弓箭瞄准 (R)", VirtualKey = 0x52, X = 0.72, Y = 0.62, Mode = "tap" },
+        new() { Name = "地图 (M)", VirtualKey = 0x4D, X = 0.09, Y = 0.14, Mode = "tap" },
+        new() { Name = "背包 (B)", VirtualKey = 0x42, X = 0.84, Y = 0.08, Mode = "tap" },
+        new() { Name = "角色 (C)", VirtualKey = 0x43, X = 0.89, Y = 0.08, Mode = "tap" }
+    ];
+
     public void Validate()
     {
         Joystick ??= new VirtualJoystickConfig();
         MouseLook ??= new RelativeMouseLookConfig();
+        Buttons ??= [];
         Joystick.Validate();
         MouseLook.Validate();
+        foreach (var b in Buttons) b.Validate();
     }
 
     public static GameMappingProfile LoadOrCreateDefault(string path)
     {
+        GameMappingProfile? loaded = null;
+        bool needsSave = false;
+
         if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
         {
             try
             {
                 var json = File.ReadAllText(path);
-                var loaded = JsonSerializer.Deserialize<GameMappingProfile>(json, JsonOptions);
-                if (loaded is not null)
-                {
-                    loaded.Validate();
-                    return loaded;
-                }
+                loaded = JsonSerializer.Deserialize<GameMappingProfile>(json, JsonOptions);
             }
             catch
             {
             }
         }
 
-        var profile = new GameMappingProfile();
-        profile.Validate();
-        if (!string.IsNullOrWhiteSpace(path))
+        if (loaded is null)
+        {
+            loaded = new GameMappingProfile
+            {
+                Buttons = CreateDefaultGenshinButtons()
+            };
+            needsSave = true;
+        }
+        else if (loaded.SchemaVersion < 2)
+        {
+            loaded.SchemaVersion = 2;
+            loaded.Name = "Genshin Impact PC-Style Preset";
+            loaded.ReloadVirtualKey = 0x77;
+            loaded.MouseLook.AltToggleVirtualKey ??= 0x71;
+            loaded.Joystick.WalkModifierVirtualKey = null;
+            if (loaded.Buttons is null || loaded.Buttons.Count == 0)
+            {
+                loaded.Buttons = CreateDefaultGenshinButtons();
+            }
+            needsSave = true;
+        }
+
+        loaded.Validate();
+
+        if (needsSave && !string.IsNullOrWhiteSpace(path))
         {
             try
             {
                 var dir = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                File.WriteAllText(path, JsonSerializer.Serialize(profile, JsonOptions));
+                File.WriteAllText(path, JsonSerializer.Serialize(loaded, JsonOptions));
             }
             catch
             {
             }
         }
-        return profile;
+
+        return loaded;
     }
 }
 
@@ -222,14 +309,8 @@ internal sealed class VirtualJoystickController : IAsyncDisposable
             _loopTask = null;
         }
 
-        if (cts is not null)
-        {
-            try { cts.Cancel(); } catch { }
-        }
-        if (task is not null)
-        {
-            try { await task.ConfigureAwait(false); } catch { }
-        }
+        if (cts is not null) { try { cts.Cancel(); } catch { } }
+        if (task is not null) { try { await task.ConfigureAwait(false); } catch { } }
         cts?.Dispose();
     }
 
@@ -304,12 +385,8 @@ internal sealed class VirtualJoystickController : IAsyncDisposable
                 }
             }
         }
-        catch (OperationCanceledException)
-        {
-        }
-        catch
-        {
-        }
+        catch (OperationCanceledException) { }
+        catch { }
         finally
         {
             if (touchDown)
@@ -359,19 +436,200 @@ internal sealed class VirtualJoystickController : IAsyncDisposable
     public async ValueTask DisposeAsync() => await ReleaseAsync().ConfigureAwait(false);
 }
 
+internal sealed class GameButtonController : IAsyncDisposable
+{
+    private readonly Func<MappedTouchRoute?> _routeFactory;
+    private readonly object _stateLock = new();
+    private readonly Dictionary<string, (MappedTouchRoute Route, double X, double Y)> _activeHolds = [];
+    private List<GameButtonMapping> _buttons = [];
+
+    internal GameButtonController(Func<MappedTouchRoute?> routeFactory, List<GameButtonMapping> buttons)
+    {
+        _routeFactory = routeFactory ?? throw new ArgumentNullException(nameof(routeFactory));
+        UpdateButtons(buttons);
+    }
+
+    internal void UpdateButtons(List<GameButtonMapping> buttons)
+    {
+        lock (_stateLock)
+        {
+            _buttons = buttons is null ? [] : [.. buttons];
+        }
+    }
+
+    internal bool HandleKey(int virtualKey, bool isDown)
+    {
+        GameButtonMapping? match = null;
+        lock (_stateLock)
+        {
+            foreach (var b in _buttons)
+            {
+                if (!b.Enabled || !string.IsNullOrWhiteSpace(b.MouseButton)) continue;
+                if (MatchesVirtualKey(b.VirtualKey, virtualKey))
+                {
+                    match = b;
+                    break;
+                }
+            }
+        }
+
+        if (match is null) return false;
+        DispatchButton($"vk:{match.VirtualKey}", match, isDown);
+        return true;
+    }
+
+    internal bool HandleMouseButton(string buttonName, bool isDown)
+    {
+        GameButtonMapping? match = null;
+        lock (_stateLock)
+        {
+            foreach (var b in _buttons)
+            {
+                if (!b.Enabled || string.IsNullOrWhiteSpace(b.MouseButton)) continue;
+                if (string.Equals(b.MouseButton, buttonName, StringComparison.OrdinalIgnoreCase))
+                {
+                    match = b;
+                    break;
+                }
+            }
+        }
+
+        if (match is null) return false;
+        DispatchButton($"mb:{buttonName.ToLowerInvariant()}", match, isDown);
+        return true;
+    }
+
+    private static bool MatchesVirtualKey(int configuredVk, int incomingVk)
+    {
+        if (configuredVk == incomingVk) return true;
+        // Treat generic Shift (0x10) as matching LShift (0xA0) / RShift (0xA1), and vice versa.
+        if (configuredVk == 0x10 && incomingVk is 0xA0 or 0xA1) return true;
+        if (configuredVk is 0xA0 or 0xA1 && incomingVk == 0x10) return true;
+        return false;
+    }
+
+    private void DispatchButton(string id, GameButtonMapping mapping, bool isDown)
+    {
+        if (string.Equals(mapping.Mode, "tap", StringComparison.OrdinalIgnoreCase))
+        {
+            if (isDown) _ = RunTapAsync(mapping);
+            return;
+        }
+
+        if (isDown)
+        {
+            lock (_stateLock)
+            {
+                if (_activeHolds.ContainsKey(id)) return; // ignore key-repeat
+            }
+            _ = BeginHoldAsync(id, mapping);
+        }
+        else
+        {
+            _ = EndHoldAsync(id);
+        }
+    }
+
+    private async Task RunTapAsync(GameButtonMapping mapping)
+    {
+        var route = _routeFactory();
+        if (route is null || !route.IsCurrent()) return;
+
+        var (nx, ny) = ApplyJitter(mapping.X, mapping.Y, mapping.MicroJitter);
+        var (tx, ty) = route.Transform(nx, ny);
+        bool downSent = false;
+        try
+        {
+            await route.SendAsync("down", tx, ty, CancellationToken.None).ConfigureAwait(false);
+            downSent = true;
+            await Task.Delay(mapping.TapDurationMs).ConfigureAwait(false);
+        }
+        catch { }
+        finally
+        {
+            if (downSent)
+            {
+                try { await route.SendAsync("up", tx, ty, CancellationToken.None).ConfigureAwait(false); }
+                catch { }
+            }
+        }
+    }
+
+    private async Task BeginHoldAsync(string id, GameButtonMapping mapping)
+    {
+        var route = _routeFactory();
+        if (route is null || !route.IsCurrent()) return;
+
+        var (nx, ny) = ApplyJitter(mapping.X, mapping.Y, mapping.MicroJitter);
+        var (tx, ty) = route.Transform(nx, ny);
+        lock (_stateLock)
+        {
+            if (_activeHolds.ContainsKey(id)) return;
+            _activeHolds[id] = (route, tx, ty);
+        }
+
+        try
+        {
+            await route.SendAsync("down", tx, ty, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (_stateLock) _activeHolds.Remove(id);
+        }
+    }
+
+    private async Task EndHoldAsync(string id)
+    {
+        (MappedTouchRoute Route, double X, double Y) entry;
+        lock (_stateLock)
+        {
+            if (!_activeHolds.Remove(id, out entry)) return;
+        }
+
+        try
+        {
+            await entry.Route.SendAsync("up", entry.X, entry.Y, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch { }
+    }
+
+    internal async Task ReleaseAllAsync()
+    {
+        List<(MappedTouchRoute Route, double X, double Y)> snapshot;
+        lock (_stateLock)
+        {
+            if (_activeHolds.Count == 0) return;
+            snapshot = [.. _activeHolds.Values];
+            _activeHolds.Clear();
+        }
+
+        foreach (var (route, x, y) in snapshot)
+        {
+            try { await route.SendAsync("up", x, y, CancellationToken.None).ConfigureAwait(false); }
+            catch { }
+        }
+    }
+
+    private static (double X, double Y) ApplyJitter(double x, double y, double jitter)
+    {
+        if (jitter <= 0) return (x, y);
+        var jx = (Random.Shared.NextDouble() * 2.0 - 1.0) * jitter;
+        var jy = (Random.Shared.NextDouble() * 2.0 - 1.0) * jitter;
+        return (Math.Clamp(x + jx, 0.0, 1.0), Math.Clamp(y + jy, 0.0, 1.0));
+    }
+
+    public async ValueTask DisposeAsync() => await ReleaseAllAsync().ConfigureAwait(false);
+}
+
 internal sealed class RelativeMouseLookController : IAsyncDisposable
 {
     private readonly Func<MappedTouchRoute?> _routeFactory;
-    private readonly Func<bool> _isExternalRawMouseActive;
+    private readonly Action<bool, nint> _applyPlatformLock;
     private readonly RawMouseDeltaTracker _deltaTracker = new();
     private readonly object _stateLock = new();
 
     private RelativeMouseLookConfig _config;
     private bool _isLocked;
-    private bool _cursorHidden;
-    private bool _registeredRawMouse;
-    private nint _lockedHwnd;
-
     private double _pendingDx;
     private double _pendingDy;
     private long _lastInputMs;
@@ -382,11 +640,11 @@ internal sealed class RelativeMouseLookController : IAsyncDisposable
 
     internal RelativeMouseLookController(
         Func<MappedTouchRoute?> routeFactory,
-        Func<bool> isExternalRawMouseActive,
+        Action<bool, nint> applyPlatformLock,
         RelativeMouseLookConfig config)
     {
         _routeFactory = routeFactory ?? throw new ArgumentNullException(nameof(routeFactory));
-        _isExternalRawMouseActive = isExternalRawMouseActive ?? (() => false);
+        _applyPlatformLock = applyPlatformLock ?? throw new ArgumentNullException(nameof(applyPlatformLock));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _config.Validate();
     }
@@ -402,7 +660,10 @@ internal sealed class RelativeMouseLookController : IAsyncDisposable
     {
         lock (_stateLock)
         {
-            if (!_config.Enabled || virtualKey != _config.ToggleVirtualKey) return false;
+            if (!_config.Enabled) return false;
+            bool matched = virtualKey == _config.ToggleVirtualKey ||
+                           (_config.AltToggleVirtualKey.HasValue && virtualKey == _config.AltToggleVirtualKey.Value);
+            if (!matched) return false;
         }
 
         if (isDown)
@@ -419,7 +680,6 @@ internal sealed class RelativeMouseLookController : IAsyncDisposable
         {
             if (!_config.Enabled || _isLocked) return;
             _isLocked = true;
-            _lockedHwnd = previewHwnd;
             _pendingDx = 0;
             _pendingDy = 0;
             _deltaTracker.Reset();
@@ -429,21 +689,13 @@ internal sealed class RelativeMouseLookController : IAsyncDisposable
             _loopTask = Task.Run(() => RunLoopAsync(ct), ct);
         }
 
-        if (!_isExternalRawMouseActive() && previewHwnd != 0)
-        {
-            var rid = new RawInputDevice { UsagePage = 0x01, Usage = 0x02, Flags = 0, Target = previewHwnd };
-            _registeredRawMouse = RegisterRawInputDevices([rid], 1, (uint)Marshal.SizeOf<RawInputDevice>());
-        }
-
-        ApplyCursorClip(previewHwnd, true);
+        _applyPlatformLock(true, previewHwnd);
     }
 
     internal async Task UnlockAsync()
     {
         CancellationTokenSource? cts;
         Task? task;
-        bool shouldUnregister;
-        nint hwnd;
         lock (_stateLock)
         {
             if (!_isLocked && _loopCts is null) return;
@@ -454,19 +706,9 @@ internal sealed class RelativeMouseLookController : IAsyncDisposable
             task = _loopTask;
             _loopCts = null;
             _loopTask = null;
-            shouldUnregister = _registeredRawMouse;
-            _registeredRawMouse = false;
-            hwnd = _lockedHwnd;
-            _lockedHwnd = 0;
         }
 
-        ApplyCursorClip(0, false);
-
-        if (shouldUnregister && !_isExternalRawMouseActive())
-        {
-            var rid = new RawInputDevice { UsagePage = 0x01, Usage = 0x02, Flags = 0x00000001, Target = 0 };
-            _ = RegisterRawInputDevices([rid], 1, (uint)Marshal.SizeOf<RawInputDevice>());
-        }
+        _applyPlatformLock(false, 0);
 
         if (cts is not null) { try { cts.Cancel(); } catch { } }
         if (task is not null) { try { await task.ConfigureAwait(false); } catch { } }
@@ -581,96 +823,61 @@ internal sealed class RelativeMouseLookController : IAsyncDisposable
                 await activeRoute.SendAsync("move", lastMappedX, lastMappedY, ct).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException)
-        {
-        }
-        catch
-        {
-        }
+        catch (OperationCanceledException) { }
+        catch { }
         finally
         {
             await ReleaseActiveAsync().ConfigureAwait(false);
         }
     }
 
-    private void ApplyCursorClip(nint hwnd, bool lockCursor)
-    {
-        if (lockCursor && hwnd != 0 && GetClientRect(hwnd, out var rect))
-        {
-            var tl = new NativePoint { X = rect.Left, Y = rect.Top };
-            var br = new NativePoint { X = rect.Right, Y = rect.Bottom };
-            ClientToScreen(hwnd, ref tl);
-            ClientToScreen(hwnd, ref br);
-            var sr = new NativeRect { Left = tl.X, Top = tl.Y, Right = br.X, Bottom = br.Y };
-            ClipCursor(ref sr);
-            if (!_cursorHidden) { ShowCursor(false); _cursorHidden = true; }
-        }
-        else
-        {
-            ClipCursor(0);
-            if (_cursorHidden) { ShowCursor(true); _cursorHidden = false; }
-        }
-    }
-
     public async ValueTask DisposeAsync() => await UnlockAsync().ConfigureAwait(false);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct RawInputDevice
-    {
-        public ushort UsagePage;
-        public ushort Usage;
-        public uint Flags;
-        public nint Target;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect { public int Left, Top, Right, Bottom; }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativePoint { public int X, Y; }
-
-    [DllImport("user32.dll")]
-    private static extern bool RegisterRawInputDevices(RawInputDevice[] pRawInputDevices, uint uiNumDevices, uint cbSize);
-
-    [DllImport("user32.dll")]
-    private static extern bool GetClientRect(nint hWnd, out NativeRect lpRect);
-
-    [DllImport("user32.dll")]
-    private static extern bool ClientToScreen(nint hWnd, ref NativePoint lpPoint);
-
-    [DllImport("user32.dll")]
-    private static extern bool ClipCursor(ref NativeRect lpRect);
-
-    [DllImport("user32.dll")]
-    private static extern bool ClipCursor(nint lpRect);
-
-    [DllImport("user32.dll")]
-    private static extern int ShowCursor(bool bShow);
 }
 
 internal sealed class GameMappingEngine : IAsyncDisposable
 {
+    private readonly string _profilePath;
     private readonly VirtualJoystickController _joystick;
     private readonly RelativeMouseLookController _mouseLook;
+    private readonly GameButtonController _buttons;
     private GameMappingProfile _profile;
 
     internal bool IsEnabled => _profile.Enabled;
     internal bool IsCameraLocked => _mouseLook.IsLocked;
 
     internal GameMappingEngine(
+        string profilePath,
         GameMappingProfile profile,
         Func<MappedTouchRoute?> routeFactory,
-        Func<bool> isExternalRawMouseActive)
+        Action<bool, nint> applyPlatformLock)
     {
+        _profilePath = profilePath;
         _profile = profile ?? new GameMappingProfile();
         _profile.Validate();
         _joystick = new VirtualJoystickController(routeFactory, _profile.Joystick);
-        _mouseLook = new RelativeMouseLookController(routeFactory, isExternalRawMouseActive, _profile.MouseLook);
+        _mouseLook = new RelativeMouseLookController(routeFactory, applyPlatformLock, _profile.MouseLook);
+        _buttons = new GameButtonController(routeFactory, _profile.Buttons);
+    }
+
+    internal void ReloadFromDisk()
+    {
+        var reloaded = GameMappingProfile.LoadOrCreateDefault(_profilePath);
+        _profile = reloaded;
+        _joystick.UpdateConfig(reloaded.Joystick);
+        _mouseLook.UpdateConfig(reloaded.MouseLook);
+        _buttons.UpdateButtons(reloaded.Buttons);
     }
 
     internal bool HandleKeyEvent(int virtualKey, bool isDown, nint previewHwnd)
     {
         if (!_profile.Enabled) return false;
+
+        if (isDown && virtualKey == _profile.ReloadVirtualKey)
+        {
+            _ = ReleaseAllAsync();
+            ReloadFromDisk();
+            return true;
+        }
 
         if (isDown && virtualKey == 0x1B && _mouseLook.IsLocked)
         {
@@ -680,19 +887,35 @@ internal sealed class GameMappingEngine : IAsyncDisposable
 
         if (_mouseLook.HandleToggleKey(virtualKey, isDown, previewHwnd)) return true;
         if (_joystick.HandleKey(virtualKey, isDown)) return true;
+        if (_buttons.HandleKey(virtualKey, isDown)) return true;
         return false;
     }
 
-    internal void HandleRawMouseInput(nint device, ushort flags, int x, int y, int screenWidth, int screenHeight)
+    internal void HandleRawMouseInput(
+        nint device, ushort flags, int x, int y, int screenWidth, int screenHeight,
+        bool includeMouseMovement, ushort buttonFlags)
     {
         if (!_profile.Enabled || !_mouseLook.IsLocked) return;
-        _mouseLook.AccumulateRawMouse(device, flags, x, y, screenWidth, screenHeight);
+
+        if (includeMouseMovement)
+        {
+            _mouseLook.AccumulateRawMouse(device, flags, x, y, screenWidth, screenHeight);
+        }
+
+        // Win32 RI_MOUSE_* button flags
+        if ((buttonFlags & 0x0001) != 0) _buttons.HandleMouseButton("Left", true);
+        if ((buttonFlags & 0x0002) != 0) _buttons.HandleMouseButton("Left", false);
+        if ((buttonFlags & 0x0004) != 0) _buttons.HandleMouseButton("Right", true);
+        if ((buttonFlags & 0x0008) != 0) _buttons.HandleMouseButton("Right", false);
+        if ((buttonFlags & 0x0010) != 0) _buttons.HandleMouseButton("Middle", true);
+        if ((buttonFlags & 0x0020) != 0) _buttons.HandleMouseButton("Middle", false);
     }
 
     internal async Task ReleaseAllAsync()
     {
         await _mouseLook.UnlockAsync().ConfigureAwait(false);
         await _joystick.ReleaseAsync().ConfigureAwait(false);
+        await _buttons.ReleaseAllAsync().ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
@@ -700,5 +923,6 @@ internal sealed class GameMappingEngine : IAsyncDisposable
         await ReleaseAllAsync().ConfigureAwait(false);
         await _mouseLook.DisposeAsync().ConfigureAwait(false);
         await _joystick.DisposeAsync().ConfigureAwait(false);
+        await _buttons.DisposeAsync().ConfigureAwait(false);
     }
 }
