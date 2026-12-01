@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using IPhoneMirror.App.Services;
 
@@ -8,6 +9,10 @@ namespace IPhoneMirror.App;
 public partial class MainWindow
 {
     private GameMappingEngine? _gameMappingEngine;
+    private bool _gameRawMouseRegistered;
+    private bool _gameCursorHidden;
+
+    private bool IsGameCameraLocked => _gameMappingEngine?.IsCameraLocked == true;
 
     private void InitializeGameMapping()
     {
@@ -20,9 +25,86 @@ public partial class MainWindow
 
         var profile = GameMappingProfile.LoadOrCreateDefault(profilePath);
         _gameMappingEngine = new GameMappingEngine(
+            profilePath,
             profile,
             CaptureGameMappingRoute,
-            () => _rawMouseInputEnabled);
+            ApplyGameCameraPlatformLock);
+    }
+
+    private void ApplyGameCameraPlatformLock(bool locked, nint previewHwnd)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(() => ApplyGameCameraPlatformLock(locked, previewHwnd));
+            return;
+        }
+
+        var mainHwnd = _windowSource?.Handle ?? 0;
+        if (locked)
+        {
+            if (!_rawMouseInputEnabled && mainHwnd != 0 && !_gameRawMouseRegistered)
+            {
+                var devices = new[]
+                {
+                    new RawInputDevice
+                    {
+                        UsagePage = 0x01,
+                        Usage = 0x02,
+                        Flags = RidevInputSink | RidevNoLegacy,
+                        Target = mainHwnd
+                    }
+                };
+                _gameRawMouseRegistered = RegisterRawInputDevices(devices, 1, (uint)Marshal.SizeOf<RawInputDevice>());
+            }
+
+            MainPreviewHost.SuppressMouseMove = true;
+            MainPreviewHost.SuppressLegacyMouseButtons = true;
+
+            var clipHwnd = previewHwnd != 0 ? previewHwnd : mainHwnd;
+            if (clipHwnd != 0 && GameMappingGetClientRect(clipHwnd, out var rect))
+            {
+                var tl = new GameMappingPoint { X = rect.Left, Y = rect.Top };
+                var br = new GameMappingPoint { X = rect.Right, Y = rect.Bottom };
+                GameMappingClientToScreen(clipHwnd, ref tl);
+                GameMappingClientToScreen(clipHwnd, ref br);
+                var sr = new GameMappingRect { Left = tl.X, Top = tl.Y, Right = br.X, Bottom = br.Y };
+                GameMappingClipCursor(ref sr);
+            }
+
+            if (!_gameCursorHidden)
+            {
+                GameMappingShowCursor(false);
+                _gameCursorHidden = true;
+            }
+        }
+        else
+        {
+            GameMappingClipCursorZero(IntPtr.Zero);
+            if (_gameCursorHidden)
+            {
+                GameMappingShowCursor(true);
+                _gameCursorHidden = false;
+            }
+
+            if (_gameRawMouseRegistered && !_rawMouseInputEnabled)
+            {
+                var devices = new[]
+                {
+                    new RawInputDevice
+                    {
+                        UsagePage = 0x01,
+                        Usage = 0x02,
+                        Flags = RidevRemove,
+                        Target = 0
+                    }
+                };
+                _ = RegisterRawInputDevices(devices, 1, (uint)Marshal.SizeOf<RawInputDevice>());
+                _gameRawMouseRegistered = false;
+            }
+
+            MainPreviewHost.SuppressMouseMove = _rawMouseInputEnabled;
+            MainPreviewHost.SuppressLegacyMouseButtons = _rawMouseInputEnabled;
+        }
     }
 
     private MappedTouchRoute? CaptureGameMappingRoute()
@@ -70,17 +152,16 @@ public partial class MainWindow
         if (_gameMappingEngine is null || !_gameMappingEngine.IsCameraLocked)
             return false;
 
-        if (includeMouseMovement)
-        {
-            var virtualDesktop = (input.Mouse.Flags & 2) != 0;
-            _gameMappingEngine.HandleRawMouseInput(
-                input.Header.Device,
-                input.Mouse.Flags,
-                input.Mouse.LastX,
-                input.Mouse.LastY,
-                GetSystemMetrics(virtualDesktop ? 78 : 0),
-                GetSystemMetrics(virtualDesktop ? 79 : 1));
-        }
+        var virtualDesktop = (input.Mouse.Flags & 2) != 0;
+        _gameMappingEngine.HandleRawMouseInput(
+            input.Header.Device,
+            input.Mouse.Flags,
+            input.Mouse.LastX,
+            input.Mouse.LastY,
+            GetSystemMetrics(virtualDesktop ? 78 : 0),
+            GetSystemMetrics(virtualDesktop ? 79 : 1),
+            includeMouseMovement,
+            input.Mouse.ButtonFlags);
 
         return true;
     }
@@ -102,4 +183,25 @@ public partial class MainWindow
             _ = engine.DisposeAsync();
         }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GameMappingRect { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GameMappingPoint { public int X, Y; }
+
+    [DllImport("user32.dll", EntryPoint = "GetClientRect")]
+    private static extern bool GameMappingGetClientRect(nint hWnd, out GameMappingRect lpRect);
+
+    [DllImport("user32.dll", EntryPoint = "ClientToScreen")]
+    private static extern bool GameMappingClientToScreen(nint hWnd, ref GameMappingPoint lpPoint);
+
+    [DllImport("user32.dll", EntryPoint = "ClipCursor")]
+    private static extern bool GameMappingClipCursor(ref GameMappingRect lpRect);
+
+    [DllImport("user32.dll", EntryPoint = "ClipCursor")]
+    private static extern bool GameMappingClipCursorZero(nint lpRect);
+
+    [DllImport("user32.dll", EntryPoint = "ShowCursor")]
+    private static extern int GameMappingShowCursor(bool bShow);
 }
