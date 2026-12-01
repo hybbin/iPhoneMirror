@@ -78,7 +78,9 @@ public partial class MainWindow
 
     private void RefreshMappingOverlays()
     {
-        var surfaces = _mappingSettings.HasActiveMappings || _mappingPick is not null ? MappingSurfaces() : [];
+        var allSurfaces = MappingSurfaces();
+        RefreshGameMappingOverlays(allSurfaces);
+        var surfaces = _mappingSettings.HasActiveMappings || _mappingPick is not null ? allSurfaces : [];
         if (_mappingPick is { } pick && !surfaces.Contains(pick.Surface))
         {
             CancelMappingPositionPick();
