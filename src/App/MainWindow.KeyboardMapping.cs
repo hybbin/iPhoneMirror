@@ -36,6 +36,7 @@ public partial class MainWindow
         _mappingTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _mappingTimer.Tick += (_, _) => { RefreshMappingStatus(); RefreshMappingOverlays(); };
         if (_mappingSettings.HasActiveMappings && TryEnterKeyboardMappingInputMode()) StartMappingMonitoring();
+        InitializeGameMapping();
         RefreshMappingStatus();
     }
 
@@ -318,6 +319,7 @@ public partial class MainWindow
         _mappingHolds.Cancel();
         _mappingExecutor.Cancel();
         _keyboardRouter.ReleaseAllPressedKeys();
+        ReleaseGameMapping();
     }
 
     private void OnMappingContextChanged(string? property)
@@ -352,6 +354,7 @@ public partial class MainWindow
         CancelMappingPositionPick();
         RefreshMappingOverlays();
         CancelMappedGesture();
+        DisposeGameMapping();
         _mappingFocus?.Dispose();
         _mappingTimer?.Stop();
         _viewModel.KeyboardMappingRequested -= ShowKeyboardMapping;
