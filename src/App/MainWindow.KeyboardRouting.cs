@@ -183,6 +183,7 @@ public partial class MainWindow
             diagnose?.Invoke(new("mapping_capture"));
             return true;
         }
+        if (TryHandleGameMappingKey(key, down, window)) return true;
         var generation = _keyboardRouter.Generation;
         var sourceForeground = _keyboardForegroundWindow();
         var mappingAllowed = IsKeyboardMappingInputModeActive && _mappingSettings.HasActiveMappings && MappingFocusAllows();
